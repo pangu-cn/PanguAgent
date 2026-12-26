@@ -71,7 +71,7 @@ ToolExecutor::execute(&VerifiedAction)   ← 静态 / 动态插件都在这里�
 
 每次 run 开始时，Pangu 把声明的 workspace 拷贝到一个隔离副本，所有插件的 I/O 在副本内执行（L3 的 roots 指向副本）。副本内的每次变更以 unified diff 记录进 Journal，形成类似 git 的审计差异链。
 
-- **自动拷贝**：run 开始 → workspace 副本（默认 `.pangu/workspace-<run>/`）
+- **自动拷贝**：run 开始 → workspace 副本（默认 `.pangu/workspace-<run>/`，遍历跳过 `.git/`、`.pangu/`、`target/`）
 - **diff 备案**：每次 `write_file` 或命令副作用 → unified diff 事件 → Journal
 - **查看**：`pangu workspace diff [--run RUN]` 只读展示
 - **回档**：`pangu workspace revert --to <diff-seq>` 还原到某个备案点
@@ -205,27 +205,27 @@ OPENAI_API_KEY=... cargo run -q -p pangu -- --config boundary.toml run "列出�
 
 | 能力 | 默认 | 开关 | 状态 |
 |---|---|---|---|
-| L1–L4 边界链 | 开 | — | 核心 |
-| workspace 副本 + diff 备案 | 开 | — | 核心 |
-| 内置静态插件（read/list/search/write/http/run/git/verify） | 开 | — | 核心 |
-| 上下文组装（强制集 + 摘要 + omit） | 开 | — | 核心 |
-| 静态插件（Rust 结构） | 开 | `ToolSet` 注册 | 稳定 |
-| 动态插件（原生 `cdylib`） | 关 | `plugins.allow_dynamic` | 稳定 |
-| 动态插件（WASM） | 关 | `plugins.allow_dynamic` | 稳定 |
-| 对话持久化 | 关 | `conversation.enabled` | 稳定 |
-| 验证命令 `verify` | 关 | `[verify] command` | 稳定 |
-| Plan/Act 逐步审批 | 关 | `goal.plan_first` | 稳定 |
-| OS 级沙箱 | 关（local 默认） | `execution.runtime` | 稳定（Firecracker 刻意不可用） |
-| 内置浏览器 | 关 | `browser.enabled` | 稳定 |
-| Skill 注册表 | 关 | `skills.enabled` | 稳定 |
-| 记忆候选队列 | 关 | `memory.enabled` | 稳定 |
-| 子 Agent 委派 | 关 | `boundary.allow_delegation` | 稳定 |
-| Provider fallback | 关 | `[[model.fallback]]` | 稳定 |
-| 交付物验收 | 关 | `[[goal.deliverable]]` | 稳定 |
-| 评测 profile | 关 | `[eval] profile` | 稳定 |
-| 完整 checkpoint/rollback | 关 | `checkpoint.enabled` | **实验性 opt-in** |
+| L1–L4 边界链 | 开 | — | 骨架（目标：核心） |
+| workspace 副本 + diff 备案 | 开 | — | 骨架（目标：核心） |
+| 内置静态插件（read/list/search/write/http/run/git/verify） | 开 | — | 骨架（目标：核心） |
+| 上下文组装（强制集 + 摘要 + omit） | 开 | — | 骨架（目标：核心） |
+| 静态插件（Rust 结构） | 开 | `ToolSet` 注册 | 骨架（目标：稳定） |
+| 动态插件（原生 `cdylib`） | 关 | `plugins.allow_dynamic` | 骨架（目标：稳定） |
+| 动态插件（WASM） | 关 | `plugins.allow_dynamic` | 骨架（目标：稳定） |
+| 对话持久化 | 关 | `conversation.enabled` | 骨架（目标：稳定） |
+| 验证命令 `verify` | 关 | `[verify] command` | 骨架（目标：稳定） |
+| Plan/Act 逐步审批 | 关 | `goal.plan_first` | 骨架（目标：稳定） |
+| OS 级沙箱 | 关（local 默认） | `execution.runtime` | 骨架（目标：稳定） |
+| 内置浏览器 | 关 | `browser.enabled` | 骨架（目标：稳定） |
+| Skill 注册表 | 关 | `skills.enabled` | 骨架（目标：稳定） |
+| 记忆候选队列 | 关 | `memory.enabled` | 骨架（目标：稳定） |
+| 子 Agent 委派 | 关 | `boundary.allow_delegation` | 骨架（目标：稳定） |
+| Provider fallback | 关 | `[[model.fallback]]` | 骨架（目标：稳定） |
+| 交付物验收 | 关 | `[[goal.deliverable]]` | 骨架（目标：稳定） |
+| 评测 profile | 关 | `[eval] profile` | 骨架（目标：稳定） |
+| 完整 checkpoint/rollback | 关 | `checkpoint.enabled` | 类型骨架（目标：实验性 opt-in） |
 
-"稳定"= 有测试覆盖、默认关闭只是保守；"实验性"= 阶段二实现存在，但不是 v0.1 的默认支持承诺。
+当前代码处于 **Rust 结构骨架阶段**：上表括号内的“目标”是 v0.1 设计成熟度，不是当前完成声明。基础主链与局部安全机制已有测试，未接线执行器显式失败；权威状态说明同步维护在 [`DESIGN.md#capability-matrix`](DESIGN.md#capability-matrix)。
 
 ## 内置插件
 

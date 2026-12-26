@@ -18,7 +18,7 @@
 **不得在仓库根目录新建任何文件**，除非该文件属于以下白名单之一且改动有明确目的：
 
 ```text
-.gitignore  Cargo.toml  LICENSE  README.md  AGENTS.md
+.gitignore  Cargo.toml  Cargo.lock  LICENSE  README.md  AGENTS.md
 DESIGN.md  GUIDES.md  SECURITY.md  CONTRIBUTING.md  CHANGELOG.md
 AGENT-MAP.md  map/  scripts/  crates/  config/  src/  tests/  .github/
 ```

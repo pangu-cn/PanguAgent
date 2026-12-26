@@ -1,0 +1,19 @@
+        [package]
+        name = "pangu-memory"
+        description = "Pangu Agent — pangu-memory"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+        [dependencies]
+        pangu-core.workspace = true
+pangu-journal.workspace = true
+
+    serde.workspace = true
+    serde_json.workspace = true
+
+
+uuid.workspace = true

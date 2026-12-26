@@ -1,0 +1,87 @@
+    [package]
+    name = "pangu-tests"
+    version = "0.1.0"
+    edition.workspace = true
+    rust-version.workspace = true
+    publish = false
+    license.workspace = true
+    authors.workspace = true
+
+    [workspace]
+    resolver = "2"
+    members = [
+        ".",
+    "crates/pangu-core",
+    "crates/pangu-journal",
+    "crates/pangu-workspace",
+    "crates/pangu-goal",
+    "crates/pangu-world",
+    "crates/pangu-memory",
+    "crates/pangu-boundary",
+    "crates/pangu-budget",
+    "crates/pangu-metacog",
+    "crates/pangu-plugin",
+    "crates/pangu-plugin-abi",
+    "crates/pangu-plugin-host",
+    "crates/pangu-tools",
+    "crates/pangu-skill",
+    "crates/pangu-agent",
+    "crates/pangu-collab",
+    "crates/pangu-audit",
+    "crates/pangu-interface",
+    "crates/pangu",
+    "crates/pangu-desktop",
+    "crates/pangu-tool-example"
+    ]
+    exclude = ["crates/pangu-web", "crates/pangu-tauri"]
+
+    [workspace.package]
+    version = "0.1.0"
+    edition = "2021"
+    rust-version = "1.82"
+    license = "MIT"
+    authors = ["pangu-cn"]
+    repository = "https://github.com/pangu-cn/PanguAgent"
+
+    [workspace.dependencies]
+    pangu-core = { path = "crates/pangu-core", version = "0.1.0" }
+pangu-journal = { path = "crates/pangu-journal", version = "0.1.0" }
+pangu-workspace = { path = "crates/pangu-workspace", version = "0.1.0" }
+pangu-goal = { path = "crates/pangu-goal", version = "0.1.0" }
+pangu-world = { path = "crates/pangu-world", version = "0.1.0" }
+pangu-memory = { path = "crates/pangu-memory", version = "0.1.0" }
+pangu-boundary = { path = "crates/pangu-boundary", version = "0.1.0" }
+pangu-budget = { path = "crates/pangu-budget", version = "0.1.0" }
+pangu-metacog = { path = "crates/pangu-metacog", version = "0.1.0" }
+pangu-plugin = { path = "crates/pangu-plugin", version = "0.1.0" }
+pangu-plugin-abi = { path = "crates/pangu-plugin-abi", version = "0.1.0" }
+pangu-plugin-host = { path = "crates/pangu-plugin-host", version = "0.1.0" }
+pangu-tools = { path = "crates/pangu-tools", version = "0.1.0" }
+pangu-skill = { path = "crates/pangu-skill", version = "0.1.0" }
+pangu-agent = { path = "crates/pangu-agent", version = "0.1.0" }
+pangu-audit = { path = "crates/pangu-audit", version = "0.1.0" }
+pangu-interface = { path = "crates/pangu-interface", version = "0.1.0" }
+    abi_stable = "0.11"
+    async-trait = "0.1"
+    clap = { version = "4", features = ["derive"] }
+    ed25519-dalek = "2"
+    futures = "0.3"
+    globset = "0.4"
+    hex = "0.4"
+    libloading = "0.8"
+    reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+    serde = { version = "1", features = ["derive"] }
+    serde_json = "1"
+    sha2 = "0.10"
+    thiserror = "2"
+    tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "fs", "process"] }
+    toml = "0.8"
+    uuid = { version = "1", features = ["v4", "serde"] }
+
+    [profile.release]
+    lto = "thin"
+    codegen-units = 1
+
+    [dev-dependencies]
+    serde_json.workspace = true
+    toml.workspace = true

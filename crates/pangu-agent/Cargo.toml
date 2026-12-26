@@ -1,0 +1,30 @@
+        [package]
+        name = "pangu-agent"
+        description = "Pangu Agent — pangu-agent"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+        [dependencies]
+        pangu-plugin.workspace = true
+pangu-tools.workspace = true
+pangu-budget.workspace = true
+pangu-metacog.workspace = true
+pangu-world.workspace = true
+pangu-workspace.workspace = true
+pangu-boundary.workspace = true
+pangu-goal.workspace = true
+pangu-core.workspace = true
+
+    async-trait.workspace = true
+    futures.workspace = true
+    pangu-memory.workspace = true
+    reqwest.workspace = true
+    serde.workspace = true
+    serde_json.workspace = true
+    tokio.workspace = true
+
+

@@ -1,0 +1,27 @@
+        [package]
+        name = "pangu-tool-example"
+        description = "Pangu Agent — pangu-tool-example"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+        [dependencies]
+        pangu-agent.workspace = true
+pangu-goal.workspace = true
+pangu-plugin.workspace = true
+pangu-plugin-abi.workspace = true
+pangu-plugin-host.workspace = true
+pangu-boundary.workspace = true
+pangu-core.workspace = true
+
+    async-trait.workspace = true
+    serde_json.workspace = true
+    tokio.workspace = true
+
+
+    [lib]
+    crate-type = ["cdylib", "rlib"]
+

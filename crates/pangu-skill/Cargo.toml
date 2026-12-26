@@ -1,0 +1,19 @@
+        [package]
+        name = "pangu-skill"
+        description = "Pangu Agent — pangu-skill"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+        [dependencies]
+        pangu-plugin.workspace = true
+pangu-core.workspace = true
+
+    async-trait.workspace = true
+    serde.workspace = true
+    serde_json.workspace = true
+
+

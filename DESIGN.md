@@ -168,7 +168,7 @@ ToolExecutor::execute(&VerifiedAction)
 
 ### 核心行为（默认开启）
 
-- **自动拷贝**：run 开始 → workspace 副本（`.pangu/workspace-<run>/`）
+- **自动拷贝**：run 开始 → workspace 副本（`.pangu/workspace-<run>/`）；副本遍历默认跳过 `.git/`、`.pangu/` 与 `target/`，避免自复制与构建产物膨胀
 - **diff 备案**：每次 `write_file` 或命令副作用 → unified diff 事件 → Journal
 - **查看**：`pangu workspace diff [--run RUN]` 只读展示
 - **回档**：`pangu workspace revert --to <diff-seq>` 还原到某个备案点
@@ -359,28 +359,29 @@ Rust 没有稳定 ABI：`repr(Rust)` 布局未指定，符号修饰是编译器�
 
 | 能力 | 默认 | 开关 | 状态 |
 |---|---|---|---|
-| L1–L4 边界链 | 开 | — | 核心 |
-| workspace 副本 + diff 备案 | 开 | — | 核心 |
-| 内置静态插件（read/list/search/write/http/run/git/verify） | 开 | — | 核心 |
-| 上下文组装（强制集 + 摘要 + omit） | 开 | — | 核心 |
-| 静态插件（Rust 结构） | 开 | `ToolSet` 注册 | 稳定 |
-| 动态插件（原生 `cdylib`） | 关 | `plugins.allow_dynamic` | 稳定 |
-| 动态插件（WASM） | 关 | `plugins.allow_dynamic` | 稳定 |
-| 对话持久化 | 关 | `conversation.enabled` | 稳定 |
-| 验证命令 `verify` | 关 | `[verify] command` | 稳定 |
-| Plan/Act 逐步审批 | 关 | `goal.plan_first` | 稳定 |
-| OS 级沙箱 | 关（local 默认） | `execution.runtime` | 稳定（Firecracker 刻意不可用） |
-| 内置浏览器 | 关 | `browser.enabled` | 稳定 |
-| Skill 注册表 | 关 | `skills.enabled` | 稳定 |
-| 记忆候选队列 | 关 | `memory.enabled` | 稳定 |
-| 子 Agent 委派 | 关 | `boundary.allow_delegation` | 稳定 |
-| Provider fallback | 关 | `[[model.fallback]]` | 稳定 |
-| 交付物验收 | 关 | `[[goal.deliverable]]` | 稳定 |
-| 评测 profile | 关 | `[eval] profile` | 稳定 |
-| 完整 checkpoint/rollback | 关 | `checkpoint.enabled` | **实验性 opt-in** |
+| L1–L4 边界链 | 开 | — | 骨架（目标：核心） |
+| workspace 副本 + diff 备案 | 开 | — | 骨架（目标：核心） |
+| 内置静态插件（read/list/search/write/http/run/git/verify） | 开 | — | 骨架（目标：核心） |
+| 上下文组装（强制集 + 摘要 + omit） | 开 | — | 骨架（目标：核心） |
+| 静态插件（Rust 结构） | 开 | `ToolSet` 注册 | 骨架（目标：稳定） |
+| 动态插件（原生 `cdylib`） | 关 | `plugins.allow_dynamic` | 骨架（目标：稳定） |
+| 动态插件（WASM） | 关 | `plugins.allow_dynamic` | 骨架（目标：稳定） |
+| 对话持久化 | 关 | `conversation.enabled` | 骨架（目标：稳定） |
+| 验证命令 `verify` | 关 | `[verify] command` | 骨架（目标：稳定） |
+| Plan/Act 逐步审批 | 关 | `goal.plan_first` | 骨架（目标：稳定） |
+| OS 级沙箱 | 关（local 默认） | `execution.runtime` | 骨架（目标：稳定） |
+| 内置浏览器 | 关 | `browser.enabled` | 骨架（目标：稳定） |
+| Skill 注册表 | 关 | `skills.enabled` | 骨架（目标：稳定） |
+| 记忆候选队列 | 关 | `memory.enabled` | 骨架（目标：稳定） |
+| 子 Agent 委派 | 关 | `boundary.allow_delegation` | 骨架（目标：稳定） |
+| Provider fallback | 关 | `[[model.fallback]]` | 骨架（目标：稳定） |
+| 交付物验收 | 关 | `[[goal.deliverable]]` | 骨架（目标：稳定） |
+| 评测 profile | 关 | `[eval] profile` | 骨架（目标：稳定） |
+| 完整 checkpoint/rollback | 关 | `checkpoint.enabled` | 类型骨架（目标：实验性 opt-in） |
 
-- **稳定** = 有测试覆盖；默认关闭只是保守，不表示未完成
-- **实验性** = 阶段二实现存在，但不是 v0.1 的默认支持承诺
+- **状态列格式**：`骨架（目标：核心/稳定）` 表示 Rust 模块、trait 与主调用链已建立，但能力整体尚未完成交付验收；“目标”表示 v0.1 设计成熟度，不代表当前代码已达到稳定。
+- **骨架已具备测试的局部**：Journal 哈希链与篡改拒绝、L1–L4 主循环与 `NoAnswer` fail-closed、`MockProvider`/本地 TCP OpenAI mock、`read_file` 等基础静态路径。其余未完成入口显式返回 `Unavailable` 或工具 `is_error`。
+- **实验性**：checkpoint/rollback 的默认关闭是承诺边界，不得因类型骨架存在而提升为默认支持。
 - 缺失价格不算免费：价格不可解析会在下一次 provider 请求前以 `budget_exhausted` 失败
 
 ### 上下文组装（默认开）
@@ -491,7 +492,7 @@ Rust 没有稳定 ABI：`repr(Rust)` 布局未指定，符号修饰是编译器�
 <a id="checkpoint"></a>
 ## Checkpoint / Rollback
 
-**状态：实验性 opt-in，默认关闭**。阶段二实现存在，但不是 v0.1 的默认支持承诺。
+**状态：实验性 opt-in，默认关闭**。当前代码为配置/记录/只读检查类型骨架，完整 CAS/事务回滚引擎尚未接线，不得当作可用恢复能力。
 
 **为什么和 workspace diff 分开**：workspace diff 是每次 run 自动、文件级、便宜；完整 checkpoint 是快照 + CAS + 事务性回滚 + 外部副作用账本，跨运行恢复用，贵且复杂。两者不互相替代——把 workspace diff 说成"checkpoint"会让用户以为它有跨运行恢复能力。
 

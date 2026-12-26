@@ -1,0 +1,41 @@
+        [package]
+        name = "pangu"
+        description = "Pangu Agent — pangu"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+        [lib]
+name = "pangu_app"
+path = "src/lib.rs"
+
+[dependencies]
+        pangu-agent.workspace = true
+pangu-boundary.workspace = true
+pangu-budget.workspace = true
+pangu-goal.workspace = true
+pangu-core.workspace = true
+pangu-journal.workspace = true
+pangu-workspace.workspace = true
+pangu-plugin.workspace = true
+pangu-plugin-host.workspace = true
+pangu-tools.workspace = true
+pangu-skill.workspace = true
+pangu-audit.workspace = true
+
+    async-trait.workspace = true
+    clap.workspace = true
+    pangu-memory.workspace = true
+    serde.workspace = true
+    serde_json.workspace = true
+    tokio.workspace = true
+    toml.workspace = true
+
+
+    [[bin]]
+    name = "pangu"
+    path = "src/main.rs"
+

@@ -1,0 +1,30 @@
+        [package]
+        name = "pangu-plugin-host"
+        description = "Pangu Agent — pangu-plugin-host"
+        version.workspace = true
+        edition.workspace = true
+        rust-version.workspace = true
+        license.workspace = true
+        authors.workspace = true
+        repository.workspace = true
+
+[dependencies]
+pangu-plugin-abi.workspace = true
+pangu-plugin.workspace = true
+pangu-core.workspace = true
+async-trait.workspace = true
+
+    ed25519-dalek.workspace = true
+    hex.workspace = true
+    libloading.workspace = true
+    serde.workspace = true
+    serde_json.workspace = true
+
+
+    [features]
+    default = []
+    wasm-runtime = ["dep:wasmtime"]
+
+    [dependencies.wasmtime]
+    version = "27"
+    optional = true

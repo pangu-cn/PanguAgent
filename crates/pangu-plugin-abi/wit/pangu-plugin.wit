@@ -1,0 +1,22 @@
+package pangu:plugin@0.1.0;
+
+interface api {
+  record tool-spec {
+    name: string,
+    description: string,
+    parameters-json: string,
+    risk: u8,
+    effects-json: string,
+  }
+  // assess 输入为模型提议的 ToolCall JSON；只返回资源需求，不执行副作用。
+  assess: func(tool-call-json: string) -> result<string, string>;
+  // execute 输入为由宿主 VerifiedAction 导出的 envelope JSON。
+  execute: func(verified-envelope-json: string) -> result<string, string>;
+}
+
+world pangu-plugin {
+  use api.{tool-spec};
+  export specs: func() -> list<tool-spec>;
+  export assess: func(tool-call-json: string) -> result<string, string>;
+  export execute: func(verified-envelope-json: string) -> result<string, string>;
+}

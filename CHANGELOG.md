@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- 按新分层重建 21 个正式 Rust crate 的 workspace 骨架、插件 ABI/WIT、CLI/桌面审批模型与 `pangu-tool-example`（`cdylib` + `rlib`）。
+- 补齐 `AGENT-MAP.md`、21 份 `map/*.md`、跨 crate 依赖方向与 `VerifiedAction` 唯一签发点架构测试。
+- 能力矩阵区分“目标成熟度”与“当前骨架”，未接线能力显式 fail-closed。
+
 ## [0.1.0] - 2026-XX-XX
 
 ### Added
