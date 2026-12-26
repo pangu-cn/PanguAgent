@@ -1,0 +1,13 @@
+{
+  "schema": "pangu-plugins-lock/1",
+  "plugins": [
+    {
+      "name": "example-plugin",
+      "kind": "native",
+      "file": "example_plugin.so",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "abi_version": 1,
+      "signed": false
+    }
+  ]
+}

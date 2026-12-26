@@ -1,110 +1,43 @@
 # Pangu Agent 盘古智能体
 
-> 一个在显式边界内自主使用工具的 AI agent。目标 G1-G5：诚实、可审计、不越界、成本有界、可嵌入。
+> 一个在显式边界内自主设定目标、使用插件、并对结果负责的 AI agent 运行时。
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/pangu-cn/PanguAgent/actions/workflows/ci.yml/badge.svg)](https://github.com/pangu-cn/PanguAgent/actions/workflows/ci.yml)
 
-## 快速开始
+> **状态**：v0.1 开发中。架构设计已完成（见 [`DESIGN.md`](DESIGN.md)），crate 骨架已建立；核心功能实现进行中。
 
-需要 Rust ≥ 1.82（`Cargo.toml` 的 `rust-version`）。仓库可以直接运行：
+## 它是什么 / 它不是什么
 
-```bash
-# 查看编译进程序的默认边界、预算和规则
-cargo run -q -p pangu -- doctor
+**是什么**：一个把"自主"拆成可审计步骤的运行时。模型只能**提议**——提议目标拆解、提议插件调用、提议记忆；所有副作用在 L1–L4 全部通过后由 `VerifiedAction` 触发。每次 run 自动把工作区拷贝到隔离副本，变更以 git 式 unified diff 备案进 Journal，支持显式回档。插件生态支持静态插件（Rust 结构）与动态插件（`cdylib` 原生库 / WASM 组件），全部走同一条 L1–L4 链。
 
-# 导出一份可编辑的默认配置
-cargo run -q -p pangu -- config --file boundary.toml
+**不是什么**（这些边界是刻意的，不是缺陷）：
 
-# 使用 OPENAI_API_KEY 发起一次真实运行（配置中需填写 model 与输入/输出价格）
-OPENAI_API_KEY=... cargo run -q -p pangu -- --config boundary.toml run "列出项目根目录下的 Rust 文件"
+- 不是 OS 沙箱本身：workspace 副本是**文件级隔离**；OS 级隔离由 `execution.runtime` 负责，`local` 下无 OS 隔离
+- 不是无校验的插件平台：动态插件**默认关闭**，加载前做 hash / 签名 / ABI 版本 / spec 合法性校验；原生 `cdylib` 在进程内运行、无 OS 隔离，只有 WASM 插件受沙箱保护
+- 不是 `.rlib` 加载器：`.rlib` 是编译期静态库，**不能被运行时 `load`**；动态插件必须是 `cdylib`（`.dll`/`.so`/`.dylib`）或 `.wasm`
+- 不是备份工具：diff 备案用于审计与回档，不是全量备份；完整快照是 opt-in 的 checkpoint
+- 不是多智能体编排框架：委派是受限 opt-in，深度 1，子 contract 不能加宽
+- 不是"安全模式"：`--dangerously-unattended` 只是明确放弃人工确认
 
-# 不需要 API key 的 scripted demo（会读取 Cargo.toml 并完成）
-cargo run -q -p pangu -- --demo
-```
+## 设计目标
 
-默认运行会在工作区的 `.pangu/journal-<timestamp>.jsonl` 写入经过脱敏的哈希链事件。`doctor` 不会发模型请求或执行工具；`--dry-run` 只打印有效配置。
+十个能力按**核心 / 支撑**分组。核心三项是"能否自主"和"能否被信任"的分界线；支撑七项让核心能力可落地、可约束。G1–G5（诚实 / 可审计 / 不越界 / 成本有界 / 可嵌入）是贯穿所有能力的验收原则。
 
-## OS 级沙箱（F8）
+| # | 能力 | 级别 | 对应模块 | 验收标准 |
+|---|---|---|---|---|
+| ① | 自主目标生成与拆解 | **核心** | `pangu-goal` | 目标契约在 run 开始冻结，模型不能修改 |
+| ③ | 世界模型与因果推理 | **核心** | `pangu-world` | 行动前可做反事实推演并记录依据 |
+| ⑥ | 可解释决策与责任追溯 | **核心** | `pangu-audit` | 每个决策可回溯到规则、证据、置信度 |
+| ② | 长期记忆与持续学习 | 支撑 | `pangu-memory` | 记忆是"提议"，接受/撤销由操作者完成 |
+| ④ | 插件编排与具身行动 | 支撑 | `pangu-plugin` / `pangu-tools` | 插件调用必过 L1–L4，失败降级不 panic |
+| ⑤ | 多智能体协作与谈判 | 支撑 | `pangu-collab` | 子 contract 从父派生，预算钳制，不可加宽 |
+| ⑦ | 价值对齐与动态伦理约束 | 支撑 | `pangu-boundary` | 越界/不确定时 fail-closed，拒绝结果回灌模型 |
+| ⑧ | 自我监控与元认知 | 支撑 | `pangu-metacog` | 超能力边界时主动求助或交还控制权 |
+| ⑨ | 资源管理与经济性 | 支撑 | `pangu-budget` | 五闸门任一触顶即停，缺失价格不算免费 |
+| ⑩ | 人机接口适应性 | 支撑 | `pangu-interface` | 关键决策点透明化，常规执行低打扰 |
 
-`[execution] profile` 是**审计声明**（"我认为它跑在容器里"），`[execution] runtime` 是**强制**（"它真的跑在哪个边界里"）。两者分开，因为承诺不同——命名一个容器不会创建容器。
-
-```toml
-[execution]
-profile = "container"
-runtime = "oci"          # local（默认）/ auto / firecracker / gvisor / oci
-image = "alpine:3.20"
-network = false
-```
-
-声明非 `local` 后，Pangu 会**真正在里面跑一条命令**来探测；探测失败即**拒绝执行**，**不存在退回宿主机**的路径——审计里记着声明的运行时、实际却在宿主机上跑，会让这条记录变成假的。`auto` 按内核边界强度择优：firecracker > gvisor > oci；显式选择不会被静默降级。
-
-Firecracker 目前始终报不可用（缺 vsock/串口通道驱动到完成），这是刻意的：声称一个从不启动的微 VM，正是这个特性要消除的那类失败。详见 [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) 第 1 节。
-
-## 内置浏览器（F9）
-
-浏览器自动化不再只能靠外部 MCP 接入。`[browser] enabled = true` 后，五个工具进入与其它工具**逐位相同**的 L1–L4 链：
-
-```toml
-[browser]
-enabled = true
-network = false
-# executable = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
-```
-
-| 工具 | 风险 | 效果 |
-|------|------|------|
-| `browser_open` | `NeedsHuman` | `ExternalRead`（会访问主机，声明其 host） |
-| `browser_read` | `ReadOnly` | `NoEffect` |
-| `browser_screenshot` | `Reversible` | `Workspace` / `Reversible`（保存 PNG，不是无效果观察） |
-| `browser_click` / `browser_type` | `NeedsHuman` | **`ExternalMutation` / `Irreversible`** |
-
-**点击不是只读，也不是可撤销的**：点下去会发生什么由页面决定，状态落在本程序不控制的服务器上。`Reversible` 既声称了一个不存在的撤销能力，也会被 L1 的 `validate_for_risk` 在每次调用时拒绝。默认关闭时浏览器工具**根本不出现在工具表里**。已在真实 Chrome 154 上端到端验证（点击触发页面自己的 `onclick`、截图是合法 PNG）。详见 [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) 第 2b 节。
-
-## 实验性 Checkpoint / Rollback
-
-阶段二实现已经存在，但 checkpoint/rollback **默认关闭，仍是实验性 opt-in，不是 v0.1 的默认支持承诺**。启用后，成功 `VerifiedAction` 的 `ToolFinished` 才会产生 Pangu Artifact checkpoint；rollback 只能由 typed operator/library API 或 CLI 触发，不能由模型用自然语言或裸路径触发。
-
-在配置中显式设置：
-
-```toml
-[checkpoint]
-enabled = true
-backend = "artifact"
-artifact_root = ".pangu/checkpoints"
-# 可选：声明可排除的构建产物/缓存目录（默认空，详见 docs/adr/0001）
-exclude_roots = ["target"]
-```
-
-> 快照遍历整个工作区，且默认**不排除构建产物**。仓库里若有巨大的 `target/`，checkpoint 会撞上 `max_snapshot_bytes` 而失败——错误信息会指出具体是哪个文件越界。排除是有代价的：被排除的目录不会被回退，只能排除真正可重建的内容。
-
-并为 `rollback` 提供显式 Policy 规则（例如 `effect = "ask"`）。运行开关是全局 `--checkpoint`（别名 `--enable-checkpoint`）；rollback 目标使用 `--checkpoint-id`（别名 `--target-checkpoint`），避免参数冲突：
-
-```bash
-# 生成/运行带 checkpoint 的 run；从 CheckpointCreated 事件取得 checkpoint_id 和 session_node_id
-cargo run -q -p pangu -- --config boundary.toml --checkpoint run "列出项目文件"
-
-# rollback 会重新校验 contract、source node、CAS 和外部副作用，并通过 stdin 请求一次人工确认
-cargo run -q -p pangu -- --config boundary.toml rollback \
-  --checkpoint-id CHECKPOINT_ID \
-  --source-node SESSION_NODE_ID \
-  --rollback-id ROLLBACK_ID \
-  --reason "operator requested recovery"
-```
-
-`--dangerously-unattended` 与 rollback 不兼容；`Never`、无输入、超时、外部 mutation、workspace 漂移、损坏 Artifact 或 stale transaction lock 都会 fail closed。Git backend 当前未实现，也不会隐式创建 commit/branch/tag/stash 或修改 index。阶段二限制和 operator recovery 细节见 [`docs/CHECKPOINT_RECOVERY.md`](docs/CHECKPOINT_RECOVERY.md)、[`docs/adr/0001-checkpoint-rollback.md`](docs/adr/0001-checkpoint-rollback.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
-
-## 设计目标 (G1-G5)
-
-| ID | 目标 | 验收标准 |
-|----|------|----------|
-| **G1** | **诚实** | 每个运行以显式 `GoalStatus` 结束；没有成功工具证据时不能 `complete` |
-| **G2** | **可审计** | 事件写入 append-only JSONL，带序号、前向哈希和篡改检测 |
-| **G3** | **自主但不越界** | 工具必须经过 policy、sandbox、approval，拒绝结果回灌模型 |
-| **G4** | **成本有界** | turns/input/output/cost/wall-clock 五个预算闸门任一触顶即停 |
-| **G5** | **可嵌入** | `pangu-agent` 暴露库 API，运行状态不放在全局变量中 |
-
-## 有效边界
+## 有效边界：L1–L4
 
 ```text
 GoalContract (L1)
@@ -119,233 +52,278 @@ Sandbox (L3) ──拒绝──▶ ToolBlocked + tool_result(is_error)
 Approval (L4) ──拒绝/超时──▶ ToolBlocked + tool_result(is_error)
       │ 明确允许
       ▼
-ToolExecutor::execute(&VerifiedAction)
+ToolExecutor::execute(&VerifiedAction)   ← 静态 / 动态插件都在这里执行
       │
       ▼
 证据回灌模型 → 下一次回合
 ```
 
-- **L1**：`GoalContract` 在一次 run 开始时冻结工作区、roots、预算、审批模式和环境/网络限制；模型不能修改它。
-- **L2**：deny 规则优先；非 deny 规则按配置顺序匹配；没有匹配规则就是 deny。allow 规则的多 path/host 目标必须全部匹配。
-- **L3**：相对路径以 workspace 为基准；检查 canonical path、symlink、forbidden glob、roots、argv、环境和出站 host。
-- **L4**：`Never`、`DestructiveAndAbove`、`Always`；无人值守的 `NoAnswer` 永不等于同意。
-- **执行**：模型只能产生 `ToolCall`；副作用适配器只能接收 Agent 在所有闸门之后创建的 `VerifiedAction`。
+> 这条链是整个系统的核心。README 里所有"默认关闭"的特性，要么是这条链的**扩展**（新插件、新 Provider、新审批模式），要么是这条链的**旁路**（workspace diff 查看、完整 checkpoint/rollback、eval、session replay）。没有任何特性可以绕过 L1–L4 直接产生副作用——**动态插件也不例外**。
 
-## 内置工具
+- **L1** `GoalContract`：冻结工作区、roots、预算、审批模式、环境/网络限制。模型不能修改。
+- **L2** `Policy`：deny 优先；非 deny 按配置顺序匹配；无匹配即 deny。
+- **L3** `Sandbox`：canonical path、symlink、forbidden glob、roots、argv、出站 host。
+- **L4** `Approval`：`Never` / `DestructiveAndAbove` / `Always`；`NoAnswer` 永不等于同意。
 
-| 工具 | 作用 | 声明风险 | 备注 |
-|------|------|----------|------|
-| `read_file` | 读取有界 UTF-8 文件 | `read_only` | 读取前经过 L3 |
+完整说明见 [`DESIGN.md#effective-boundary`](DESIGN.md#effective-boundary)。
+
+## 工作区沙箱与差异审计
+
+每次 run 开始时，Pangu 把声明的 workspace 拷贝到一个隔离副本，所有插件的 I/O 在副本内执行（L3 的 roots 指向副本）。副本内的每次变更以 unified diff 记录进 Journal，形成类似 git 的审计差异链。
+
+- **自动拷贝**：run 开始 → workspace 副本（默认 `.pangu/workspace-<run>/`）
+- **diff 备案**：每次 `write_file` 或命令副作用 → unified diff 事件 → Journal
+- **查看**：`pangu workspace diff [--run RUN]` 只读展示
+- **回档**：`pangu workspace revert --to <diff-seq>` 还原到某个备案点
+- **合并**：`pangu workspace apply` 把副本变更合并回原工作区（需人工确认）
+
+这层是**核心路径，默认开启**。它提供的是**文件级隔离 + 差异审计**，不是 OS 级隔离——后者由 `execution.runtime` 负责。两者正交。
+
+**与完整 checkpoint/rollback 的区别**：workspace 副本 + diff 备案是核心、自动、每次运行都做；完整 checkpoint/rollback（快照、事务性回滚、CAS 校验、外部副作用账本）是 opt-in 的实验性增强，用于跨运行的恢复场景。两者不互相替代。
+
+## 插件生态
+
+**插件（plugin）** 是 Pangu 的能力单元：声明 schema、风险等级、资源需求，通过 `ToolExecutor` 协议执行副作用。插件有两种加载时机、三种形态，统一在 `PluginHost` 抽象下，**全部走 L1–L4**，且**默认拒绝**——操作者要写 policy 规则才算授权。
+
+### 三种形态
+
+| 形态 | 构建产物 | 加载方式 | 适用 | 沙箱强度 |
+|---|---|---|---|---|
+| **静态插件** | Rust 结构 | 编译进二进制，`ToolSet` 构造期注册 | 内置插件、操作者自编译插件 | 依赖 L1–L4；进程内 |
+| **动态插件（原生）** | `cdylib`：`.dll` / `.so` / `.dylib` | `libloading` + 稳定 ABI 层 | 第三方分发、独立版本 | 依赖 L1–L4；进程内，无 OS 隔离 |
+| **动态插件（WASM）** | `.wasm` 组件 | `wasmtime` + WIT 接口 | 不受信插件、跨平台统一分发 | L1–L4 + WASM 沙箱 |
+
+三种形态对模型**完全透明**：模型看到的都是同一份 `ToolSpec`，调用都走 `ToolExecutor::execute(&VerifiedAction)`。
+
+### 为什么不是 `.rlib`
+
+`.rlib` 是 Rust 的**静态库**格式，设计目标是在**编译期**被 `rustc` 读取元数据并链接进最终二进制。它**不包含**可被操作系统动态加载器（`dlopen` / `LoadLibrary`）打开的入口点。因此：
+
+- **`.rlib` 不能被运行时 `load`**——动态插件必须是 `cdylib` 或 `.wasm`
+- `.rlib` 可以作为**源码形态**存在（便于集成测试、被其他 crate 依赖），再通过薄包装层编译成 `cdylib`
+- 插件 crate 的 `Cargo.toml` 通常同时声明两者：
+
+```toml
+[lib]
+crate-type = ["cdylib", "rlib"]
+```
+
+### 稳定 ABI 层
+
+Rust 没有稳定 ABI。动态插件的边界**不使用 Rust trait object**，而是引入一个稳定层：
+
+- **首选 `abi_stable`**（Rust-to-Rust）：`#[derive(StableAbi)]` + `#[export_root_module]`，加载期递归校验类型布局；不同 rustc 版本也能安全交互
+- **备选**手写 C ABI vtable：`extern "C"` 入口返回 `#[repr(C)]` 函数表；支持任意语言编写插件
+- **WASM**：通过 WIT 定义同一组接口，Component Model 提供类型化契约
+
+### 全平台支持
+
+`PluginHost` 把三种目标统一在一个接口下，平台差异在加载层消化：
+
+| 平台 | 原生 `cdylib` | 加载器 | WASM |
+|---|---|---|---|
+| Windows | `.dll` | `libloading` | `wasmtime` |
+| Linux | `.so` | `libloading` | `wasmtime` |
+| macOS | `.dylib` | `libloading` | `wasmtime` |
+
+### 加载校验
+
+动态插件**默认关闭**（`plugins.allow_dynamic = false`）。加载前按顺序校验，任一失败即拒绝并记 `PluginRejected` 事件：
+
+1. **hash**：文件 SHA-256 与 lock 记录一致
+2. **签名**（可选）：配置 ed25519 公钥时校验；未配置则如实标注 `unsigned`
+3. **ABI 版本**：不匹配**拒绝**而非尝试兼容
+4. **spec 合法性**：同名 / 描述空泛 / schema 开放 / spec-capability 不一致 → 拒绝
+5. **风险声明**：进 `ToolSpec`，调用时照常过 L2/L4
+
+### 与 Skill 的关系
+
+**Skill 是调用插件的模板**：它承载"如何组合使用已有插件"的判断，不实现任何能力本身。
+
+- Skill 必须声明它依赖的插件（`## Toolchain first` 段点名）；**不得成为任何能力的唯一实现路径**
+- Skill 点名的是**插件名**，不是插件形态——静态、原生 `cdylib`、WASM 对 Skill 透明
+- Skill 是只读文本，模型经 `read_skill` 读取；**没有执行原语**——模型执行任何动作仍走插件 + L1–L4
+- Skill 安装生成逐文件 SHA-256 的 lock，运行时重算 hash，被改的包拒载并发 `Note` 事件
+
+一句话：**插件是能力，Skill 是能力的用法**。
+
+## 能力模块分层
+
+| 层 | crate | 职责 | 依赖 |
+|---|---|---|---|
+| **L0 基础** | `pangu-core` | 消息、事件、错误、JSON/glob、ID | — |
+| | `pangu-journal` | append-only 哈希链日志、回放、篡改检测 | core |
+| | `pangu-workspace` | workspace 副本、diff 备案、revert/apply | core, journal |
+| **L1 认知** | `pangu-goal` | 目标生成/拆解/优先级、`GoalContract` | core |
+| | `pangu-world` | 世界模型、因果推理、反事实预测 | core |
+| | `pangu-memory` | 长期记忆、经验提炼、技能迁移 | core, journal |
+| **L2 治理** | `pangu-boundary` | L1–L4 边界链、价值对齐、动态请示 | goal, core |
+| | `pangu-budget` | 资源管理、经济性、五闸门 | core |
+| | `pangu-metacog` | 自我监控、元认知、置信度、能力边界 | memory, core |
+| **L3 行动** | `pangu-plugin` | 插件 trait、`PluginHost` 抽象、注册表、构造期校验 | boundary, core |
+| | `pangu-plugin-abi` | 稳定 ABI 契约（`abi_stable` 类型 / C vtable / WIT）、版本协商 | core |
+| | `pangu-plugin-host` | 动态加载器（`libloading` + `wasmtime`）、hash/签名校验 | plugin-abi, core |
+| | `pangu-tools` | 内置静态插件实现（read_file 等） | plugin, boundary, core |
+| | `pangu-skill` | Skill 模板、索引注入、hash 锁定、只读读取 | plugin, core |
+| | `pangu-agent` | 运行循环、`VerifiedAction`、Provider 协议 | plugin, tools, budget, metacog, world, workspace |
+| | `pangu-collab` | 多智能体协作、谈判、信任 | agent |
+| **L4 审计接口** | `pangu-audit` | 可解释决策、责任追溯、`explain` 报告 | journal, agent |
+| | `pangu-interface` | 人机接口、透明度调节、低打扰 | audit, agent |
+| **L5 应用** | `pangu` (CLI) | 配置加载、子命令 | 全部 |
+| | `pangu-desktop` | egui 桌面端，同一 L1–L4 链 | 全部 |
+| | `pangu-tool-example` | 静态插件 + 动态 `cdylib` 插件示例 | agent, plugin-host |
+
+**架构不变量**：
+
+1. `pangu-agent` 是**唯一**的模型回合编排和 `VerifiedAction` 创建入口。
+2. 任何副作用适配器只能接收 `VerifiedAction`，不能接收裸 `ToolCall`；**静态插件、原生 `cdylib` 插件、WASM 插件三者无一例外**。
+3. `pangu-audit` 只读 `journal`，不参与决策；解释是**事后投影**，不是事前授权。
+
+完整分层与职责边界见 [`DESIGN.md#architecture`](DESIGN.md#architecture)。
+
+## 快速开始
+
+需要 Rust ≥ 1.82。四条命令覆盖"看边界 → 导配置 → 跑 demo → 真实运行"：
+
+```bash
+# 1. 查看编译进程序的默认边界、预算和规则（不发模型请求、不执行插件）
+cargo run -q -p pangu -- doctor
+
+# 2. 导出可编辑配置
+cargo run -q -p pangu -- config --file boundary.toml
+
+# 3. 无 API key 的 scripted demo（读取 Cargo.toml 并完成）
+cargo run -q -p pangu -- --demo
+
+# 4. 真实运行（配置中需填 model 与价格）
+OPENAI_API_KEY=... cargo run -q -p pangu -- --config boundary.toml run "列出项目根目录下的 Rust 文件"
+```
+
+默认运行写入 `.pangu/journal-<timestamp>.jsonl`（脱敏、哈希链）与 `.pangu/workspace-<run>/`（副本 + diff 备案）。`--dry-run` 只打印有效配置。
+
+## 能力矩阵
+
+| 能力 | 默认 | 开关 | 状态 |
+|---|---|---|---|
+| L1–L4 边界链 | 开 | — | 核心 |
+| workspace 副本 + diff 备案 | 开 | — | 核心 |
+| 内置静态插件（read/list/search/write/http/run/git/verify） | 开 | — | 核心 |
+| 上下文组装（强制集 + 摘要 + omit） | 开 | — | 核心 |
+| 静态插件（Rust 结构） | 开 | `ToolSet` 注册 | 稳定 |
+| 动态插件（原生 `cdylib`） | 关 | `plugins.allow_dynamic` | 稳定 |
+| 动态插件（WASM） | 关 | `plugins.allow_dynamic` | 稳定 |
+| 对话持久化 | 关 | `conversation.enabled` | 稳定 |
+| 验证命令 `verify` | 关 | `[verify] command` | 稳定 |
+| Plan/Act 逐步审批 | 关 | `goal.plan_first` | 稳定 |
+| OS 级沙箱 | 关（local 默认） | `execution.runtime` | 稳定（Firecracker 刻意不可用） |
+| 内置浏览器 | 关 | `browser.enabled` | 稳定 |
+| Skill 注册表 | 关 | `skills.enabled` | 稳定 |
+| 记忆候选队列 | 关 | `memory.enabled` | 稳定 |
+| 子 Agent 委派 | 关 | `boundary.allow_delegation` | 稳定 |
+| Provider fallback | 关 | `[[model.fallback]]` | 稳定 |
+| 交付物验收 | 关 | `[[goal.deliverable]]` | 稳定 |
+| 评测 profile | 关 | `[eval] profile` | 稳定 |
+| 完整 checkpoint/rollback | 关 | `checkpoint.enabled` | **实验性 opt-in** |
+
+"稳定"= 有测试覆盖、默认关闭只是保守；"实验性"= 阶段二实现存在，但不是 v0.1 的默认支持承诺。
+
+## 内置插件
+
+| 插件 | 作用 | 声明风险 | 备注 |
+|---|---|---|---|
+| `read_file` | 读取有界 UTF-8 文件 | `read_only` | 读取前经 L3 |
 | `list_dir` | 列出目录 | `read_only` | 跳过越界/禁止项 |
-| `search` | 搜索目录中的 UTF-8 文本 | `read_only` | 有深度、结果数和输出上限 |
-| `write_file` | 创建或替换工作区内文件 | `reversible` | 写入大小有上限；不是自动备份工具 |
-| `http_fetch` | 有界 HTTP `GET` | `needs_human` | 仅 allow-list host；禁止重定向和私网/metadata |
-| `run_command` | 运行无 shell 的只读命令 allow-list | `needs_human` | 不提供通用 shell；仍需审批 |
-| `git_diff` | 只读查看 `git diff/status/log/show` | `read_only` | 仅白名单子命令与 flag + 相对路径；输出超限即失败；不提交、不修改 index |
-| `verify` | 运行配置中预声明的验证命令（lint/test 等） | `needs_human` | 命令来自 `[verify] command`，模型只能整体触发；未配置时该工具不存在 |
-| `begin_act` | 控制调用：结束只读 plan 阶段（仅 `goal.plan_first = true` 时存在） | 控制工具 | 不执行任何动作、不过任何闸门；act 阶段的每个变更动作仍逐项审批 |
-| `finish` | 提交运行状态 | 控制工具 | `complete` 需要成功证据；不是外部副作用 |
+| `search` | 搜索 UTF-8 文本 | `read_only` | 有深度/结果/输出上限 |
+| `write_file` | 创建或替换工作区副本内文件 | `reversible` | 变更以 diff 备案；不是备份 |
+| `http_fetch` | 有界 HTTP `GET` | `needs_human` | 仅 allow-list host；禁重定向和私网 |
+| `run_command` | 无 shell 的只读命令 allow-list | `needs_human` | 不提供通用 shell |
+| `git_diff` | 只读 `git diff/status/log/show` | `read_only` | 白名单子命令 + 相对路径 |
+| `verify` | 运行预声明验证命令 | `needs_human` | 命令来自 `[verify] command` |
+| `commit_lint` | 检查提交信息草稿 | `read_only` | 纯文本、无 I/O、确定性 |
+| `redact` | 用运行时同一脱敏器检查文本 | `read_only` | "没有命中"不等于"安全" |
+| `begin_act` | 结束只读 plan 阶段 | 控制调用 | 不执行动作、不过闸门 |
+| `submit_plan` | 记录任务清单 | 控制调用 | 纯数据、不授权 |
+| `finish` | 提交运行状态 | 控制调用 | `complete` 需成功证据 |
 
-`run_command` 当前只允许 `pwd`, `cat`, `ls`, `head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `diff`, `md5sum`, `sha256sum` 及受限参数。`git_diff` 当前只允许 `git diff|status|log|show` 与白名单 flag（"undo" 归 `pangu rollback`，见 ROADMAP F2）。`http_fetch` 当前只实现 GET。
+`run_command` 仅允许 `pwd/cat/ls/head/tail/grep/wc/sort/uniq/diff/md5sum/sha256sum` 及受限参数。`http_fetch` 当前仅 GET。`verify` 的整条命令在启动时冻结进 contract，每次调用需人工批准。
 
-`verify` 只运行 `[verify] command` 预声明的**整条命令**：程序名必须在只读 argv 白名单（内置命令或 `boundary.extra_readonly_commands`）上，flag 受与 `run_command` 相同的 SAFE 列表限制，配置在启动时冻结进 `GoalContract`，每次调用都需人工批准。`extra_readonly_commands` 是操作者对被声明程序副作用的**断言**——Pangu 不验证其真实副作用，验证命令的外部效果（如依赖下载）不进 effect ledger、不被 rollback 处理。退出码与输出回灌模型；失败不产生 evidence，`finish(complete)` 因此被拒（I-Honest-Terminal）。
+## 配置模型
 
-## Provider
-
-当前实现的是 `OpenAiCompatibleProvider`：
-
-- 请求 `POST {base_url}/chat/completions`，使用 OpenAI function-calling wire format。
-- 远程端点默认要求 HTTPS；`http://localhost` 可用于本地兼容服务（例如 Ollama 的 OpenAI-compatible endpoint）。
-- API key 只从 `model.api_key_env` 指定的环境变量读取，不从 TOML 参数直接读取。
-- 响应体、工具参数和工具输出都有上限；provider 错误在边界处脱敏。
-- 成本闸门要求价格可知：显式配置，或由内置注册表（见下）提供；缺失价格不会被当作免费运行，而会在下一次 provider 请求前以 `budget_exhausted` 失败。provider 报告的 `cache_read_tokens` 计入输入 token 预算并按输入价计费。`--demo` 明确使用零价格脚本 provider。
-- 没有实现 Anthropic 专用协议；可使用提供 OpenAI-compatible API 的适配端点。
-
-内置 provider 注册表（B4）为常见 OpenAI-compatible 服务提供 endpoint/key 默认值、每模型能力声明（context window、输出上限、是否支持工具调用）与带 as-of 日期的价格表：
+最小配置（`boundary.toml`）：
 
 ```toml
+[workspace]
+root = "."
+
 [model]
-provider = "deepseek"       # 使用注册表预设（`pangu models list` 查看全部）
-model = "deepseek-chat"     # 已知模型自动获得价格与能力；未知模型须显式声明价格
-# base_url / api_key_env / 价格显式设置时覆盖预设
-```
+provider = "deepseek"        # 使用注册表预设（`pangu models list` 查看）
+model = "deepseek-chat"      # 已知模型自动获得价格与能力
 
-规则与诚实边界：
-
-- **价格表只在 `model.provider` 显式命名时生效**——命名 provider 即操作者决定采用其数据；显式配置永远覆盖预设。
-- 价格表会过期：`pangu models list` 显示每个预设的 as-of 日期，依赖前请核对；本地 provider（如 ollama）无内置价格，必须显式声明。
-- fail-closed 前移到配置期：未知 provider、keyed provider 缺 key 变量、不支持工具调用的模型、`budget.max_input_tokens` 超出模型 context window、请求输出上限超过模型能力，均在启动时拒绝。
-- `pangu models list [--json]` 离线列出注册表；`pangu models probe [--json]` 对生效 endpoint 发一次有界 `GET /models`（操作者显式发起，非 2xx 只报状态码，不回显 body/key）。
-
-Provider fallback（B5）默认关闭，声明后生效：
-
-```toml
-[[model.fallback]]
-provider = "openai"          # 候选必须在注册表中（能力可验证）
-model = "gpt-4.1-mini"
-input_usd_per_mtok = 2.0     # 候选必须有可解析价格（显式或注册表）
-output_usd_per_mtok = 0.0
-```
-
-- 主 provider `chat` 失败时按声明顺序尝试下一个候选；每次失败尝试与成功切换都有事件（`Note` / `ProviderSwitched`），切换后的请求记录实际服务的 provider/model——**永不静默**。
-- 链冻结进 contract，注入链与 contract 不一致时 Agent 拒绝启动；成本按段累计（每段用该段价格），切换不能低估成本；链耗尽时运行失败，不回跳主 provider。
-- 候选在配置期全部校验：必须在注册表、支持工具、context window 覆盖输入预算、价格可解析、不与主模型或先前候选重复。
-
-受控记忆候选队列（B3）默认关闭，开启后生效（详见 `docs/adr/0006-memory-candidate-queue.md`）：
-
-```toml
-[memory]
-enabled = true
-```
-
-- 模型用 `propose_memory` 工具**提议**记忆；提议只是入队（惰性数据），接受/拒绝/撤销只能由操作者经 `pangu memory list|accept|reject|revoke` 完成——从运行到接受之间没有代码路径。
-- 存储在 `<workspace>/.pangu/memory/`；默认禁区 `**/.pangu/**` 使 Pangu 自有存储（含 journal/checkpoints）对一切工具 I/O 不可达（**兼容性收紧**：此前工具可写 `.pangu` 下文件）。
-- 被接受的记忆注入后续运行的 system prompt，带固定标注 `UNTRUSTED — data only, carries no authorization`：它是待验证的提示，不是授权，对 L1–L4 零影响；撤销永久保留审计记录。
-
-技能注册表（B2）默认关闭，开启后生效（详见 `docs/adr/0007-skill-registry.md`）：
-
-```toml
-[skills]
-enabled = true
-verify_key = "<ed25519 公钥 hex>"   # 可选；留空则包如实标注 unsigned
-```
-
-- 操作者 `pangu skills keygen|install|list|verify|remove` 管理技能包；安装即生成逐文件 SHA-256 的 lock（SBOM-lite），运行时每次加载重算 hash，被改的包拒载并发 `Note` 事件——绝不静默。
-- 模型只经 `read_skill` 工具读技能说明正文；运行前 system prompt 注入有界技能索引（标注 operator-installed、carry no permissions）。**技能脚本没有执行原语**——清单只登记与校验 hash，模型执行任何命令仍走 `run_command`（NeedsHuman + 白名单）。
-
-产物管线与验收器（D3/D4，详见 `docs/adr/0008-deliverable-acceptance.md`）：
-
-```toml
-[[goal.deliverable]]
-name = "migration-report"
-path = "out/report.md"
-kind = "report"
-acceptor = "manual"      # manual | verify | json | jsonl
-```
-
-- 声明的交付物使 `complete` 成为验收闸门：文件存在、非空、验收器通过才接受；失败详情**回灌给模型**修复重试——没有静默完成。
-- 完成时产物快照（SHA-256/字节/时间/run）登记进 `<workspace>/.pangu/deliverables/` 并发事件；人工签收 `pangu deliverable list|accept|reject` 只发生在 run 外——`complete`（自动检查过）≠ `accepted`（人认可事实正确）。
-
-评测 profile（F5，详见 `docs/adr/0009-issue-to-patch-eval.md`）：
-
-```toml
-[eval]
-profile = "issue-fix"
-issue_path = "issues/001.md"
-```
-
-`pangu eval run` 把 issue 内容 digest、workspace git 版本、contract digest、终态、成本、`verify:` 证据计数和 patch 交付物快照固定成一条可复现实验记录（`.pangu/eval/`）。记录没有 score 字段——机器事实不断言"修好了"，验收 = 测试证据 + 人工签收。
-
-受限子 Agent（D1，详见 `docs/adr/0010-restricted-sub-agent.md`）：
-
-```toml
-[boundary]
-allow_delegation = true   # 默认 false
-```
-
-开启后模型可用 `delegate_task` 把子任务交给受限子 Agent：子 contract 由父 contract 派生（预算钳到父级剩余，拒绝任何加宽），子事件进同一 Journal、花费聚合进父级账本，深度 1（子不能再委派）。委派失败对父 run 永不致命。
-
-## 配置与 CLI
-
-默认配置编译在 `config/boundary.toml`。`pangu` 还会按以下顺序加载一个用户配置：`--config`、`PANGU_CONFIG`、当前目录 `pangu.toml`、用户目录的 `~/.config/pangu/boundary.toml`；未找到时使用 embedded 配置。相对 roots 会按有效 workspace 解析。
-
-常用参数：
-
-```text
-pangu doctor
-pangu config [--file PATH]
-pangu run [--dry-run] "GOAL"
-pangu --demo [--dry-run]
-pangu explain --tool NAME [--arg K=V ...] [--arg0 PROGRAM ...] [--path P ...] [--host H ...] [--risk CLASS] [--json]
-pangu events read PATH [--kind KIND] [--verify] [--json]   # PATH 也可以是 Journal 文件（自动迁移 forward）
-pangu events contract [--json]
-pangu conversation list
-pangu conversation show [--json]
-pangu conversation export [--id ID] --out PATH [--strict] [--json]
-pangu models list [--json]
-pangu models probe [--json]
-pangu session tree [--json]
-pangu session replay NODE [--full] [--json]
-pangu repo map [--root PATH] [--budget N] [--json]
-pangu run --workspace PATH --max-turns N --max-cost-usd X "GOAL"
-pangu --checkpoint run "GOAL"
-pangu rollback --checkpoint-id ID --source-node NODE --rollback-id OP --reason "..."
-pangu artifact inspect --root PATH [--json]
-pangu run --dangerously-unattended "GOAL"
-```
-
-`pangu artifact inspect` 是只读检查器：它不创建、不修复、不删除、不重试任何东西，只把 Artifact store 的可验证状态和事故证据（stale transaction lock、replacement backup、operation 状态、effect/failed-path 账本、commit marker 与 blob hash 一致性）报成带 `unverifiable.*` / `operator.*` 代码的报告，并在报告为 `verified` 以外时返回非零退出码。完整语义见 [`docs/CHECKPOINT_RECOVERY.md`](docs/CHECKPOINT_RECOVERY.md)。
-
-`pangu events` 是稳定 NDJSON 事件流的只读入口（`pangu-stream/1`），供 UI、Agent Server、CI 审计器等外部工具消费，而不必绑死内部结构。它是**派生投影**，不是权威记录：每条记录固定带 `derived: true` / `authoritative: false`，自身不带哈希链（因此无法自证），只通过 `origin` 回指 Journal 的 `seq`/`sha`/`event_id`。审计权威始终是带哈希链的 Journal。契约只增不改；要改必须发 `pangu-stream/2` 并提供迁移器。未知或未来 schema 一律拒绝而不猜测，损坏行导致整读失败而非返回前缀。`pangu events contract` 列出本版本可读的 schema 与每个 kind 的冻结状态（F7 的 checkpoint/rollback 目前是 `provisional`）。
-
-默认读取只做投影：`origin.journal_sha` 是**文件里写的值**，不是重算过的值——投影不带链，所以它无法区分一条记录是否被改过。需要完整性结论时加 `--verify`：它重算 journal 哈希链，通过则打印重算后的 head sha，失败则**在打印任何记录之前**以非零退出（`tamper detected at seq N`）。对不带链的 `pangu-stream/1` 输入，`--verify` 报错而**不是**报告一次没发生过的成功——"没查"和"查过且完好"在输出里必须能区分（JSON 下未校验时 `integrity` 为 `null`）。设计与非目标见 [`docs/adr/0003-event-stream-contract.md`](docs/adr/0003-event-stream-contract.md)。
-
-`pangu explain` 在不执行任何副作用的前提下回答“**如果发起这个动作，边界会怎么判**”。它把 `Policy → Sandbox → Approval` 三层逐步投影，逐条规则报出 `decided` / `matched_but_refused` / `shadowed` / `no_match` / `not_reached`，并显式区分“规则拒绝”与“路径安全检查拒绝”（含被早先规则遮蔽的死规则分析）。它不执行、不写盘、不发事件、不是授权：`ExplainReport` 永远带 `advisory: true` / `authoritative: false`，且不提供到 `Effect` 的任何转换；真实运行会重新求值一切，两者不一致时以真实运行为准。设计与非目标见 [`docs/adr/0002-explain-policy-simulation.md`](docs/adr/0002-explain-policy-simulation.md)。
-
-对话持久化默认**关闭**，需显式开启：
-
-```toml
-[conversation]
-enabled = true
-artifact_root = ".pangu/conversations"
-save_every_turn = true
-```
-
-开启后，agent 在每轮 turn 结束与终局（无论成败）各存一份对话快照到 `Artifact store`，`pangu conversation list|show` 可只读查看。恢复一份快照只是把历史当**模型输入**重新喂回去：快照不携带任何 `Decision` / `Effect` / 已批准记忆，恢复后第一次发起工具调用仍走完整 `Policy → Sandbox → Approval`——第一轮拿到过的审批不会带进第二轮。存储前脱敏、内容 digest 读时校验（磁盘篡改即拒）、空历史与缺 system 轮的快照一律拒绝恢复。设计与非目标见 [`docs/adr/0004-conversation-persistence.md`](docs/adr/0004-conversation-persistence.md)。
-
-`pangu session tree` / `pangu session replay` 是**只读**导航：列出会话节点（roots、children、各节点的 checkpoint），或把某个节点上记录的对话重建出来。两者都不写、不删、不移动节点，`replay` **也不恢复工作区**——那是 `pangu rollback` 的职责，两者不能互相替代。账本是一份可被手工编辑的 JSON 目录，所以遍历对环和缺失 parent 都按**损坏账本**处理：报错或标注，而不是给出一个看起来完整其实残缺的答案。当前已知每次普通运行的树**恰好有一个孤儿**（运行根节点从不落盘），`session tree` 会打 `WARNING`，`session replay` 拒绝执行——详见 [`docs/adr/0004-conversation-persistence.md`](docs/adr/0004-conversation-persistence.md) §7.3。
-
-上下文组装（A6）已接入默认运行路径：每轮发给模型的不是全量 history，而是按预算组装的窗口——**不可协商的强制集**（system 轮、goal、被拒路径、未完成工具调用的配对闭包、最近 8 轮）∪ **请求集**（模型只能请求、不能排除；当前默认运行请求集为空，第二阶段选择器接缝留给 B6）。摘要是确定性抽取而非模型生成；切片绑定会话消息前缀 digest 与逐范围 digest，对不上即报错，绝不静默重生成；切片拼接处显式插入 seam 标记，每次组装发 `ContextAssembled` 事件并带降级统计（full / summary / omitted / seam 数）。降级链 `full → summary → omit-with-reason` 走完仍放不下强制集时按 `BudgetExhausted` 硬终止——不存在“永不终止的运行”。本地留存硬上界（8 MiB / 10,000 条 / 单条 256 KiB）暂未放宽。设计与非目标见 [`docs/adr/0005-context-assembly.md`](docs/adr/0005-context-assembly.md)。
-
-验证命令（F3）默认关闭，需显式配置：
-
-```toml
-[boundary]
-extra_readonly_commands = ["cargo"]   # 只接受裸程序名；不放宽路径/host 检查
-
-[verify]
-command = ["cargo", "test", "-q"]     # 留空 = 不向模型广告 verify 工具
-```
-
-配置后，模型可以调用 `verify` 运行这条命令（每次需人工批准），但不能增改任何参数；命令在启动时冻结进 contract，toolkit 广告与 contract 不一致时 Agent 拒绝启动。
-
-Plan/Act 逐步审批（F4）默认关闭，需显式配置 `goal.plan_first = true`：
-
-- 运行从**只读 plan 阶段**开始：风险高于 `read_only` 的动作（写入、命令、网络）在进任何闸门前被拒绝，回灌信息指向 `begin_act`；`read_file`/`search`/`git_diff` 等只读探索不受影响。
-- 模型通过 `begin_act` 控制调用进入 act 阶段（发 `PhaseChanged` 事件）；它不执行任何动作，也不是授权——act 阶段的每个变更动作仍逐项走 L1-L4，人工批准一次一个。
-- `write_file` 的审批请求带**有界、脱敏的 unified diff**（保留/删除/新增行）；无法内联 diff 时（非 UTF-8、过大、不可读）明确说明原因。Phase 规则冻结进 contract，模型不能更改。
-
-执行后端声明（C5）默认关闭：
-
-```toml
 [execution]
-profile = "container"                              # local（默认）| container | remote
-description = "docker:ubuntu-24.04 sha256:..."     # 可选，审计用，脱敏限长
+profile = "local"            # local（默认）| container | remote
+runtime = "local"            # local / auto / oci / gvisor / firecracker
+
+[boundary]
+allow_delegation = false
+
+[plugins]
+allow_dynamic = false        # 动态插件默认关闭
+
+[budget]
+max_turns = 30
+max_cost_usd = 1.0
 ```
 
-这是**操作者声明，不是 Pangu 验证过的事实**：Pangu 不启动、不管理、不验证容器或远程后端——从进程内部看它们与 local 无法区分。声明冻结进 contract 并记入 `RunStarted`（审计用）；任何 profile 下 L1-L4 链完全相同，`doctor`/`--dry-run` 会打印各 profile 的真实保护范围（例如：local = 仅应用层闸门、无 OS 隔离；container = 容器边界由部署者的容器运行时负责）。声明只改变"审计记录里写什么"，不改变任何闸门行为。
+`profile` 是审计声明（"我认为它跑在容器里"），`runtime` 是强制（"它真的跑在哪个边界里"）。声明非 `local` 后 Pangu 会**真正探测**，失败即拒绝执行，**不存在退回宿主机**的路径。
 
-`--dangerously-unattended` 会把 approval mode 设为 `never`、使用 fail-closed 的 `Unattended` handler，并在 `RunStarted` 元数据中记录 `unattended=true`；需要人工或破坏性风险的动作会被拒绝，读-only 动作仍须通过其它闸门。它不是安全模式，只是明确放弃人工确认。
+规则：**价格表只在 `model.provider` 显式命名时生效**；显式配置永远覆盖预设；未知 provider / 缺 key / 不支持工具 / 预算超 context 均在启动时 fail-closed。
 
-## 目录与依赖方向
+完整配置见 [`DESIGN.md#config`](DESIGN.md#config)；各 opt-in 能力配置见 [`GUIDES.md`](GUIDES.md)。
 
-```text
-第 0 层  pangu-core        消息、事件、错误、JSON/glob、Journal/replay、Artifact、组装器
-第 1 层  pangu-boundary    L1 contract、L2 policy、L3 sandbox、L4 approval、预算（依赖 core）
-第 2 层  pangu-agent       Provider/ToolExecutor 协议、VerifiedAction、运行循环（依赖 core、boundary）
-第 3 层  pangu-provider    OpenAI-compatible 适配（依赖 agent、core）
-         pangu-toolkit     内置工具（依赖 agent、boundary、core）
-第 4 层  pangu (CLI)       配置加载、Journal、demo、子命令（依赖以上全部）
+## 扩展点
+
+### 静态插件
+
+```rust
+let tools = ToolSet::new(vec![Arc::new(MyPlugin::new())])?
+    .with_executor(Arc::new(toolkit))?;
+let agent = Agent::new(contract, policy, sandbox, provider, Arc::new(tools), approval, sink)?;
 ```
 
-- `pangu-core`：消息、事件、错误、JSON/glob、Journal/replay；不决定策略。
-- `pangu-boundary`：L1 contract、L2 policy、L3 sandbox、L4 approval、预算。
-- `pangu-agent`：唯一的模型回合编排和 `VerifiedAction` 创建入口。
-- `pangu-toolkit`：实现 Agent 的 `ToolExecutor` 协议的内置工具。
-- `pangu-provider`：实现 Agent 的 `Provider` 协议。
-- `pangu`：配置加载、Journal、demo 和 CLI。
+插件声明自己的 schema 与风险，调用照常走 L1–L4，且**默认拒绝**——操作者要写 policy 规则才算授权。模板见 [`crates/pangu-tool-example`](crates/pangu-tool-example)。
 
-规范细节见 [`docs/BOUNDARY.md`](docs/BOUNDARY.md)，实现说明见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，未来方向与特性选择见 [`docs/ROADMAP.md`](docs/ROADMAP.md)；全部文档的索引与阅读顺序见 [`docs/README.md`](docs/README.md)。Checkpoint/rollback 的已批准设计见 [`docs/adr/0001-checkpoint-rollback.md`](docs/adr/0001-checkpoint-rollback.md)；阶段二实现、测试矩阵和条件性不变量见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 与 [`docs/BOUNDARY.md`](docs/BOUNDARY.md)，operator 处理步骤见 [`docs/CHECKPOINT_RECOVERY.md`](docs/CHECKPOINT_RECOVERY.md)。由于默认关闭、operator recovery 限制和正式激活门仍存在，本文不把它描述为默认支持能力。
+### 动态插件
+
+```bash
+pangu plugin install ./my_plugin.so --lock plugins.lock
+pangu plugin list
+pangu plugin verify --lock plugins.lock
+```
+
+加载时按 hash → 签名（可选）→ ABI 版本 → spec 合法性 → 风险声明 顺序校验。原生 `cdylib` 在进程内运行、**无 OS 隔离**；WASM 插件受 WASM 沙箱约束。两种形态加载后与静态插件在 `ToolSet` 里无差别对待。
+
+完整步骤见 [`GUIDES.md#custom-plugin`](GUIDES.md#custom-plugin)、[`GUIDES.md#plugin-abi`](GUIDES.md#plugin-abi)、[`GUIDES.md#wasm-plugin`](GUIDES.md#wasm-plugin)。
+
+### Provider
+
+当前实现 `OpenAiCompatibleProvider`（`POST {base_url}/chat/completions`）。CLI 的 API key 只从 `model.api_key_env` 环境变量读取，不接受 TOML 明文。Provider fallback 默认关闭，声明后按序尝试，每次切换发 `ProviderSwitched` 事件，**永不静默**。
+
+### Skill / 记忆 / 委派
+
+三者都是 opt-in，且都遵守同一条原则——**模型只能提议，操作者决定是否接受**。Skill 是调用插件的模板，必须点名依赖的插件；记忆候选队列的接受/撤销只能由 `pangu memory` 完成；子 Agent 的 contract 从父派生且不能加宽。
+
+## 审计与可观测性
+
+- **Journal**：append-only JSONL，带序号、前向哈希、篡改检测。`pangu events read PATH --verify` 重算哈希链，失败在打印任何记录前以非零退出。
+- **workspace diff**：`pangu workspace diff` 只读展示副本内变更；`pangu workspace revert` 显式回档到某个备案点——**不能由模型用自然语言或裸路径触发**。
+- **插件事件**：`PluginLoaded` / `PluginRejected` / `PluginUnloaded` 进同一 Journal，带插件名、形态（static / native / wasm）、hash、签名状态、ABI 版本。
+- **`pangu explain`**：不执行任何副作用，回答"如果发起这个动作，边界会怎么判"。永远带 `advisory: true` / `authoritative: false`——真实运行会重新求值一切。
+- **`pangu session tree / replay`**：只读导航与对话重建，**不恢复工作区**（那是 `workspace revert` 或 `rollback` 的职责）。
+- **`pangu artifact inspect`**：只读检查器，不创建/修复/删除/重试，只报可验证状态与事故证据。
+
+`pangu events` 是稳定 NDJSON 投影（`pangu-stream/1`），每条带 `derived: true` / `authoritative: false`，只通过 `origin` 回指 Journal。审计权威始终是带哈希链的 Journal。
+
+完整说明见 [`DESIGN.md#audit`](DESIGN.md#audit)。
 
 ## 开发与验证
 
@@ -355,24 +333,29 @@ cargo check --workspace
 cargo test --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -q -p pangu -- --demo
+./scripts/check-map.sh
+./scripts/check-anchors.sh
 ```
 
-Provider 集成测试使用本地 TCP mock server，不依赖外部网络或 API key；CI 在 Linux 和 Windows 上执行同一组验证命令。
+Provider 集成测试使用本地 TCP mock server，不依赖外部网络或 API key；CI 在 Linux 和 Windows 执行同一组验证命令。
 
-添加工具时实现 `ToolExecutor::specs/assess/execute`：`assess` 只能解析和声明资源，`execute` 必须使用传入的 `VerifiedAction`，并为成功结果提供有界 evidence。不要让 provider 或外部调用者直接执行未验证的模型调用。
+添加插件时实现 `ToolExecutor::specs/assess/execute`：`assess` 只能解析和声明资源，`execute` 必须使用传入的 `VerifiedAction`，并为成功结果提供有界 evidence。**不要**尝试加载 `.rlib`——它不是可运行时加载的格式。不要让 provider 或外部调用者直接执行未验证的模型调用。
 
-ADR-0001 阶段二的验证已随实现落地（checkpoint/rollback 仍为实验性 opt-in）：
+## 文档
 
-- 成功 checkpoint、typed rollback、CAS/幂等、外部 effect、failed-path、stale lock、wall-clock budget 和真实 CLI 子进程均有测试覆盖；
-- Journal v1/v2、稳定 receipt、TeeSink receipt 一致性及损坏/超限输入的 fail-closed 行为已验证；
-- snapshot/manifest/blob/node/marker、symlink、特殊文件、权限和跨进程锁有独立测试；
-- 每个条件性不变量都有独立测试（见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 不变量测试矩阵），跨平台 replace hand-off 和 operator-only recovery 未被隐藏为自动保证；
-- operator 演练与跨平台验收记录见 [`docs/CHECKPOINT_RECOVERY.md`](docs/CHECKPOINT_RECOVERY.md) 第 6、8 节及 [`docs/evidence/`](docs/evidence/)；正式激活前，文档持续区分“阶段二实现已存在”和“默认支持”。
+| 主题 | 文档 |
+|---|---|
+| 用户入口 | 本文件 |
+| 设计文档 | [`DESIGN.md`](DESIGN.md) |
+| 操作指南 | [`GUIDES.md`](GUIDES.md) |
+| 安全边界 | [`SECURITY.md`](SECURITY.md) |
+| 代码地图 | [`AGENT-MAP.md`](AGENT-MAP.md) |
+| AI 工作规则 | [`AGENTS.md`](AGENTS.md) |
+| 贡献流程 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| 变更记录 | [`CHANGELOG.md`](CHANGELOG.md) |
 
 ## License
 
 MIT License - see [LICENSE](LICENSE)
 
-**维护者**：pangu-cn
-
-**版本**：v0.1.0
+**维护者**：pangu-cn　**版本**：v0.1.0（开发中）
